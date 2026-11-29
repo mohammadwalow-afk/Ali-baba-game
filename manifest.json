@@ -1,0 +1,18 @@
+{
+  "name": "مغامرات علي بابا",
+  "short_name": "علي بابا",
+  "description": "لعبة مغامرات ومنصات ثنائية الأبعاد",
+  "start_url": "./index.html",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#1a0f08",
+  "theme_color": "#d4af37",
+  "icons": [
+    {
+      "src": "assets/title.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
