@@ -9,7 +9,7 @@ window.addEventListener('resize', resizeCanvas);
 resizeCanvas();
 
 // ==========================================
-// 1. محرك المؤثرات الصوتية والموسيقى (Web Audio API)
+// 1. محرك المؤثرات الصوتية والموسيقى الشرقية
 // ==========================================
 class SoundEngine {
   constructor() {
@@ -32,7 +32,6 @@ class SoundEngine {
     document.getElementById('muteBtn').innerText = this.muted ? '🔇' : '🔊';
   }
 
-  // صوت القفز
   playJump() {
     if (this.muted || !this.ctx) return;
     const osc = this.ctx.createOscillator();
@@ -48,7 +47,6 @@ class SoundEngine {
     osc.stop(this.ctx.currentTime + 0.18);
   }
 
-  // صوت ضربة السيف (هواء + رنين)
   playSword() {
     if (this.muted || !this.ctx) return;
     const osc = this.ctx.createOscillator();
@@ -64,7 +62,6 @@ class SoundEngine {
     osc.stop(this.ctx.currentTime + 0.15);
   }
 
-  // صوت جمع الذهب والكنوز
   playCoin() {
     if (this.muted || !this.ctx) return;
     const now = this.ctx.currentTime;
@@ -82,7 +79,6 @@ class SoundEngine {
     });
   }
 
-  // صوت إصابة العدو
   playHitEnemy() {
     if (this.muted || !this.ctx) return;
     const osc = this.ctx.createOscillator();
@@ -98,7 +94,6 @@ class SoundEngine {
     osc.stop(this.ctx.currentTime + 0.14);
   }
 
-  // صوت تضرر البطل
   playHurt() {
     if (this.muted || !this.ctx) return;
     const osc = this.ctx.createOscillator();
@@ -114,7 +109,6 @@ class SoundEngine {
     osc.stop(this.ctx.currentTime + 0.2);
   }
 
-  // صوت الفوز بالمغامرة
   playWin() {
     if (this.muted || !this.ctx) return;
     const notes = [523.25, 659.25, 783.99, 1046.50];
@@ -132,7 +126,6 @@ class SoundEngine {
     });
   }
 
-  // موسيقى خلفية شرقية خفيفة (مقام حجاز)
   startMusic() {
     if (this.bgmInterval) return;
     const hijazScale = [293.66, 311.13, 369.99, 392.00, 440.00, 466.16, 554.37, 587.33];
@@ -203,7 +196,7 @@ for (const [key, src] of Object.entries(rawAssets)) {
 }
 
 // ==========================================
-// 3. الجزيئات والتأثيرات البصرية (Particles)
+// 3. الجزيئات والتأثيرات البصرية
 // ==========================================
 let particles = [];
 function spawnParticles(x, y, color, count = 10) {
@@ -271,23 +264,23 @@ const platforms = [
   { x: 2800, yOffset: 220, w: 250, h: 25 }
 ];
 
-// عملات ذهبية وصناديق كنوز
 const collectibles = [
   { x: 620, yOffset: 260, type: 'coin', collected: false },
   { x: 680, yOffset: 260, type: 'coin', collected: false },
-  { x: 990, yOffset: 345, type: 'chest', collected: false }, // صندوق كنز فوق المنصة
+  { x: 990, yOffset: 345, type: 'chest', collected: false },
   { x: 1550, yOffset: 270, type: 'coin', collected: false },
-  { x: 2220, yOffset: 305, type: 'chest', collected: false }, // صندوق كنز
+  { x: 2220, yOffset: 305, type: 'chest', collected: false },
   { x: 2900, yOffset: 270, type: 'coin', collected: false },
-  { x: 3950, yOffset: 150, type: 'chest', collected: false }  // كنز النهاية في الكهف
+  { x: 3950, yOffset: 150, type: 'chest', collected: false }
 ];
 
-// أفخاخ أشواك أرضية
 const traps = [
   { x: 1220, w: 80, h: 35 },
   { x: 2000, w: 80, h: 35 },
   { x: 2720, w: 80, h: 35 }
 ];
 
-// الأعداء (مع شريط صحة لكل عدو)
 const enemies = [
+  { x: 800, y: 0, w: 90, h: 130, vx: -2.2, minX: 650, maxX: 1100, hp: 50, maxHp: 50, alive: true, row: 0 },
+  { x: 1650, y: 0, w: 95, h: 135, vx: -2.5, minX: 1400, maxX: 1900, hp: 75, maxHp: 75, alive: true, row: 1 },
+  { x: 2450, y: 0, w: 95, h: 135, vx: -2.8, minX: 2200, maxX: 2750, hp: 75, maxHp: 75, alive: true, row: 2 },
