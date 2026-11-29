@@ -7,7 +7,6 @@
   <link rel="manifest" href="manifest.json" />
   <meta name="theme-color" content="#d4af37" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
     body, html {
@@ -16,32 +15,34 @@
     }
     canvas { display: block; width: 100vw; height: 100vh; background: #1c1008; }
 
-    /* شاشة البداية */
     #startScreen {
       position: fixed; inset: 0;
       background: #1a0f08 url('assets/title.png') center/cover no-repeat;
       display: flex; flex-direction: column; justify-content: flex-end; align-items: center;
-      padding-bottom: 35px; z-index: 999; gap: 15px;
+      padding-bottom: 35px; z-index: 999; gap: 12px;
     }
     .main-btn {
       padding: 15px 50px; font-size: 26px; font-weight: bold; color: #fff;
       background: linear-gradient(180deg, #e6a82e, #9c6211);
       border: 3px solid #ffe082; border-radius: 15px;
       box-shadow: 0 6px 20px rgba(0,0,0,0.8); cursor: pointer;
-      touch-action: manipulation; position: relative; z-index: 1000;
+      touch-action: manipulation;
     }
     .main-btn:active { transform: scale(0.95); }
 
-    /* شاشة النهاية */
+    #loadInfo {
+      background: rgba(0,0,0,0.75); color: #ffd700; padding: 6px 15px;
+      border-radius: 10px; font-size: 14px; border: 1px solid #d4af37;
+    }
+
     #endScreen {
-      position: fixed; inset: 0; background: rgba(15, 8, 3, 0.88);
+      position: fixed; inset: 0; background: rgba(15, 8, 3, 0.9);
       display: none; flex-direction: column; justify-content: center; align-items: center;
       gap: 20px; z-index: 999; color: #ffd700; text-align: center;
     }
-    #endTitle { font-size: 36px; text-shadow: 0 4px 10px #000; }
+    #endTitle { font-size: 34px; }
     #endStats { font-size: 22px; color: #fff; }
 
-    /* شريط المعلومات العلوي */
     #hud {
       position: fixed; top: 15px; left: 20px; right: 20px;
       display: none; justify-content: space-between; align-items: center;
@@ -58,7 +59,6 @@
       color: #ffd700; font-size: 20px; cursor: pointer;
     }
 
-    /* أزرار التحكم باللمس */
     #controls {
       position: fixed; bottom: 20px; left: 20px; right: 20px;
       display: none; justify-content: space-between; align-items: flex-end;
@@ -75,7 +75,6 @@
     .touch-btn:active { background: #d4af37; color: #1a0f08; transform: scale(0.92); }
     #btnAttack { border-color: #ff5252; color: #ff8a80; width: 82px; height: 82px; }
 
-    /* تنبيه تدوير الهاتف */
     #rotateWarning {
       display: none; position: fixed; inset: 0; background: #1a0f08;
       color: #ffd700; z-index: 2000; justify-content: center; align-items: center;
@@ -91,7 +90,8 @@
   <div id="rotateWarning">يرجى تدوير الهاتف بالوضع العرضي للعب 🔄</div>
 
   <div id="startScreen">
-    <button id="startBtn" class="main-btn" onclick="launchGame()">ابدأ المغامرة ⚔️</button>
+    <div id="loadInfo">جاري تجهيز الصور...</div>
+    <button id="startBtn" class="main-btn">ابدأ المغامرة ⚔️</button>
   </div>
 
   <div id="endScreen">
@@ -126,21 +126,144 @@
     </div>
   </div>
 
-  <script src="game.js?v=4"></script>
   <script>
-    function launchGame() {
-      document.getElementById('startScreen').style.display = 'none';
-      document.getElementById('hud').style.display = 'flex';
-      document.getElementById('controls').style.display = 'flex';
-      if (typeof startGameFlow === 'function') {
-        startGameFlow();
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+
+    function resizeCanvas() {
+      canvas.width = window.innerWidth;
+      canvas.height = window.innerHeight;
+    }
+    window.addEventListener('resize', resizeCanvas);
+    resizeCanvas();
+
+    // 1. محرك الأصوات والموسيقى
+    class SoundEngine {
+      constructor() {
+        this.ctx = null;
+        this.muted = false;
+        this.bgmInterval = null;
+      }
+      init() {
+        if (!this.ctx) this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+        if (this.ctx.state === 'suspended') this.ctx.resume();
+      }
+      toggleMute() {
+        this.muted = !this.muted;
+        document.getElementById('muteBtn').innerText = this.muted ? '🔇' : '🔊';
+      }
+      playTone(freqStart, freqEnd, type, duration, vol = 0.2) {
+        if (this.muted || !this.ctx) return;
+        try {
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = type;
+          osc.frequency.setValueAtTime(freqStart, this.ctx.currentTime);
+          if (freqEnd) osc.frequency.exponentialRampToValueAtTime(freqEnd, this.ctx.currentTime + duration);
+          gain.gain.setValueAtTime(vol, this.ctx.currentTime);
+          gain.gain.exponentialRampToValueAtTime(0.01, this.ctx.currentTime + duration);
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start();
+          osc.stop(this.ctx.currentTime + duration);
+        } catch (e) {}
+      }
+      playJump() { this.playTone(180, 480, 'sine', 0.18); }
+      playSword() { this.playTone(650, 110, 'triangle', 0.15); }
+      playCoin() { this.playTone(987, 1318, 'sine', 0.2); }
+      playHitEnemy() { this.playTone(150, 45, 'sawtooth', 0.14); }
+      playHurt() { this.playTone(130, 70, 'square', 0.2); }
+      playWin() { this.playTone(523, 1046, 'triangle', 0.5); }
+      startMusic() {
+        if (this.bgmInterval) return;
+        const scale = [293.66, 311.13, 369.99, 392.00, 440.00, 466.16, 554.37, 587.33];
+        let step = 0;
+        this.bgmInterval = setInterval(() => {
+          if (this.muted || !this.ctx || !gameStarted) return;
+          this.playTone(scale[step % scale.length], null, 'sine', 0.35, 0.04);
+          step += (step % 3 === 0) ? 2 : 1;
+        }, 420);
       }
     }
 
-    document.getElementById('startBtn').addEventListener('touchstart', function(e) {
-      e.preventDefault();
-      launchGame();
-    }, { passive: false });
-  </script>
-</body>
-</html>
+    const sound = new SoundEngine();
+    document.getElementById('muteBtn').addEventListener('click', () => sound.toggleMute());
+
+    // 2. إزالة اللون الوردي بأمان
+    function processSprite(img) {
+      try {
+        const c = document.createElement('canvas');
+        c.width = img.width;
+        c.height = img.height;
+        const cx = c.getContext('2d');
+        cx.drawImage(img, 0, 0);
+        const imgData = cx.getImageData(0, 0, c.width, c.height);
+        const d = imgData.data;
+        for (let i = 0; i < d.length; i += 4) {
+          if (d[i] > 160 && d[i + 1] < 120 && d[i + 2] > 140) d[i + 3] = 0;
+        }
+        cx.putImageData(imgData, 0, 0);
+        return c;
+      } catch (e) {
+        return img;
+      }
+    }
+
+    // 3. تحميل الصور مع عدّاد واضح
+    const assetNames = ['bg1', 'bg2', 'bg3', 'bg4', 'hero', 'enemies', 'items'];
+    const sprites = {};
+    let loadedAssets = 0;
+
+    function updateLoadStatus() {
+      loadedAssets++;
+      const info = document.getElementById('loadInfo');
+      if (loadedAssets >= assetNames.length) {
+        info.innerText = '✅ جميع الصور جاهزة! اضغط ابدأ المغامرة';
+        info.style.color = '#81c784';
+      } else {
+        info.innerText = `جاري تحميل الصور (${loadedAssets}/${assetNames.length})...`;
+      }
+    }
+
+    assetNames.forEach(name => {
+      const img = new Image();
+      img.src = `assets/${name}.png`;
+      img.onload = () => {
+        sprites[name] = ['hero', 'enemies', 'items'].includes(name) ? processSprite(img) : img;
+        updateLoadStatus();
+      };
+      img.onerror = () => {
+        const imgJpg = new Image();
+        imgJpg.src = `assets/${name}.jpg`;
+        imgJpg.onload = () => {
+          sprites[name] = ['hero', 'enemies', 'items'].includes(name) ? processSprite(imgJpg) : imgJpg;
+          updateLoadStatus();
+        };
+        imgJpg.onerror = () => updateLoadStatus();
+      };
+    });
+
+    // 4. الجزيئات والفيزياء
+    let particles = [];
+    function spawnParticles(x, y, color, count = 10) {
+      for (let i = 0; i < count; i++) {
+        particles.push({
+          x, y, vx: (Math.random() - 0.5) * 7, vy: (Math.random() - 0.8) * 7,
+          life: 25, color, size: 4
+        });
+      }
+    }
+
+    const GRAVITY = 0.75;
+    const GROUND_OFFSET = 85;
+    let cameraX = 0;
+    let gameStarted = false;
+    let gameEnded = false;
+    let hurtCooldown = 0;
+
+    const keys = { left: false, right: false, jump: false, attack: false };
+
+    function bindTouch(id, keyName) {
+      const btn = document.getElementById(id);
+      btn.addEventListener('touchstart', (e) => { e.preventDefault(); keys[keyName] = true; }, { passive: false });
+      btn.addEventListener('touchend', (e) => { e.preventDefault(); keys[keyName] = false; }, { passive: false });
