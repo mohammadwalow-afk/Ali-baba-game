@@ -16,38 +16,36 @@
     }
     canvas { display: block; width: 100vw; height: 100vh; background: #1c1008; }
 
+    /* شاشة البداية */
     #startScreen {
       position: fixed; inset: 0;
       background: #1a0f08 url('assets/title.png') center/cover no-repeat;
       display: flex; flex-direction: column; justify-content: flex-end; align-items: center;
-      padding-bottom: 40px; z-index: 20; gap: 15px;
+      padding-bottom: 35px; z-index: 999; gap: 15px;
     }
     .main-btn {
       padding: 15px 50px; font-size: 26px; font-weight: bold; color: #fff;
       background: linear-gradient(180deg, #e6a82e, #9c6211);
       border: 3px solid #ffe082; border-radius: 15px;
       box-shadow: 0 6px 20px rgba(0,0,0,0.8); cursor: pointer;
-      touch-action: manipulation;
+      touch-action: manipulation; position: relative; z-index: 1000;
     }
     .main-btn:active { transform: scale(0.95); }
 
-    #statusMsg {
-      background: rgba(0,0,0,0.8); color: #ff8a80; padding: 8px 16px;
-      border-radius: 8px; font-size: 14px; display: none; text-align: center;
-    }
-
+    /* شاشة النهاية */
     #endScreen {
       position: fixed; inset: 0; background: rgba(15, 8, 3, 0.88);
       display: none; flex-direction: column; justify-content: center; align-items: center;
-      gap: 20px; z-index: 30; color: #ffd700; text-align: center;
+      gap: 20px; z-index: 999; color: #ffd700; text-align: center;
     }
     #endTitle { font-size: 36px; text-shadow: 0 4px 10px #000; }
     #endStats { font-size: 22px; color: #fff; }
 
+    /* شريط المعلومات العلوي */
     #hud {
       position: fixed; top: 15px; left: 20px; right: 20px;
       display: none; justify-content: space-between; align-items: center;
-      z-index: 10; pointer-events: none;
+      z-index: 50; pointer-events: none;
     }
     .hud-box {
       background: rgba(35, 18, 8, 0.85); border: 2px solid #d4af37;
@@ -60,10 +58,11 @@
       color: #ffd700; font-size: 20px; cursor: pointer;
     }
 
+    /* أزرار التحكم باللمس */
     #controls {
       position: fixed; bottom: 20px; left: 20px; right: 20px;
       display: none; justify-content: space-between; align-items: flex-end;
-      z-index: 15; pointer-events: none;
+      z-index: 60; pointer-events: none;
     }
     .control-group { display: flex; gap: 15px; pointer-events: auto; }
     .touch-btn {
@@ -76,9 +75,10 @@
     .touch-btn:active { background: #d4af37; color: #1a0f08; transform: scale(0.92); }
     #btnAttack { border-color: #ff5252; color: #ff8a80; width: 82px; height: 82px; }
 
+    /* تنبيه تدوير الهاتف */
     #rotateWarning {
       display: none; position: fixed; inset: 0; background: #1a0f08;
-      color: #ffd700; z-index: 50; justify-content: center; align-items: center;
+      color: #ffd700; z-index: 2000; justify-content: center; align-items: center;
       text-align: center; font-size: 22px; padding: 20px;
     }
     @media (orientation: portrait) {
@@ -91,8 +91,7 @@
   <div id="rotateWarning">يرجى تدوير الهاتف بالوضع العرضي للعب 🔄</div>
 
   <div id="startScreen">
-    <div id="statusMsg"></div>
-    <button id="startBtn" class="main-btn" onclick="forceStart()">ابدأ المغامرة ⚔️</button>
+    <button id="startBtn" class="main-btn" onclick="launchGame()">ابدأ المغامرة ⚔️</button>
   </div>
 
   <div id="endScreen">
@@ -127,17 +126,21 @@
     </div>
   </div>
 
+  <script src="game.js?v=4"></script>
   <script>
-    function forceStart() {
-      const msg = document.getElementById('statusMsg');
+    function launchGame() {
+      document.getElementById('startScreen').style.display = 'none';
+      document.getElementById('hud').style.display = 'flex';
+      document.getElementById('controls').style.display = 'flex';
       if (typeof startGameFlow === 'function') {
         startGameFlow();
-      } else {
-        msg.style.display = 'block';
-        msg.innerText = '⚠️ جاري تحميل ملفات اللعبة، انتظر ثانية ثم اضغط مجدداً...';
       }
     }
+
+    document.getElementById('startBtn').addEventListener('touchstart', function(e) {
+      e.preventDefault();
+      launchGame();
+    }, { passive: false });
   </script>
-  <script src="game.js"></script>
 </body>
 </html>
