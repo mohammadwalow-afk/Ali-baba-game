@@ -62,7 +62,7 @@ const sound = new SoundEngine();
 const muteBtn = document.getElementById('muteBtn');
 if (muteBtn) muteBtn.addEventListener('click', () => sound.toggleMute());
 
-// 2. إزالة اللون الوردي بأمان تام دون إيقاف اللعبة
+// 2. إزالة اللون الوردي بأمان + تحميل الصور بمرونة تامة
 function processSprite(img) {
   try {
     const c = document.createElement('canvas');
@@ -73,34 +73,33 @@ function processSprite(img) {
     const imgData = cx.getImageData(0, 0, c.width, c.height);
     const d = imgData.data;
     for (let i = 0; i < d.length; i += 4) {
-      if (d[i] > 165 && d[i + 1] < 115 && d[i + 2] > 145) d[i + 3] = 0;
+      if (d[i] > 160 && d[i + 1] < 120 && d[i + 2] > 140) d[i + 3] = 0;
     }
     cx.putImageData(imgData, 0, 0);
     return c;
   } catch (e) {
-    return img; // العودة للصورة الأصلية في حال رفض المتصفح التعديل
+    return img;
   }
 }
 
-const rawAssets = {
-  bg1: 'assets/bg1.png',
-  bg2: 'assets/bg2.png',
-  bg3: 'assets/bg3.png',
-  bg4: 'assets/bg4.png',
-  hero: 'assets/hero.png',
-  enemies: 'assets/enemies.png',
-  items: 'assets/items.png'
-};
-
+const assetNames = ['bg1', 'bg2', 'bg3', 'bg4', 'hero', 'enemies', 'items'];
 const sprites = {};
-for (const [key, src] of Object.entries(rawAssets)) {
+
+assetNames.forEach(name => {
   const img = new Image();
-  img.crossOrigin = 'Anonymous';
-  img.src = src;
+  img.src = `assets/${name}.png?v=5`;
   img.onload = () => {
-    sprites[key] = ['hero', 'enemies', 'items'].includes(key) ? processSprite(img) : img;
+    sprites[name] = ['hero', 'enemies', 'items'].includes(name) ? processSprite(img) : img;
   };
-}
+  img.onerror = () => {
+    // محاولة بديلة بامتداد jpg في حال كانت الصورة jpg
+    const imgJpg = new Image();
+    imgJpg.src = `assets/${name}.jpg?v=5`;
+    imgJpg.onload = () => {
+      sprites[name] = ['hero', 'enemies', 'items'].includes(name) ? processSprite(imgJpg) : imgJpg;
+    };
+  };
+});
 
 // 3. الجزيئات والفيزياء
 let particles = [];
@@ -125,8 +124,8 @@ const keys = { left: false, right: false, jump: false, attack: false };
 function bindTouch(id, keyName) {
   const btn = document.getElementById(id);
   if (!btn) return;
-  btn.addEventListener('touchstart', (e) => { e.preventDefault(); keys[keyName] = true; });
-  btn.addEventListener('touchend', (e) => { e.preventDefault(); keys[keyName] = false; });
+  btn.addEventListener('touchstart', (e) => { e.preventDefault(); keys[keyName] = true; }, { passive: false });
+  btn.addEventListener('touchend', (e) => { e.preventDefault(); keys[keyName] = false; }, { passive: false });
   btn.addEventListener('mousedown', () => keys[keyName] = true);
   btn.addEventListener('mouseup', () => keys[keyName] = false);
 }
@@ -149,7 +148,7 @@ window.addEventListener('keyup', (e) => {
 });
 
 const player = {
-  x: 150, y: 100, width: 90, height: 130,
+  x: 150, y: 100, width: 95, height: 135,
   vx: 0, vy: 0, speed: 6.5, jumpForce: -16,
   grounded: false, facing: 1, hp: 100, coins: 0,
   isAttacking: false, attackTimer: 0, frame: 0, frameTimer: 0
@@ -180,7 +179,7 @@ const traps = [
 ];
 
 const enemies = [
-  { x: 800, y: 0, w: 90, h: 130, vx: -2.2, minX: 650, maxX: 1100, hp: 50, maxHp: 50, alive: true, row: 0 },
+  { x: 800, y: 0, w: 95, h: 135, vx: -2.2, minX: 650, maxX: 1100, hp: 50, maxHp: 50, alive: true, row: 0 },
   { x: 1650, y: 0, w: 95, h: 135, vx: -2.5, minX: 1400, maxX: 1900, hp: 75, maxHp: 75, alive: true, row: 1 },
   { x: 2450, y: 0, w: 95, h: 135, vx: -2.8, minX: 2200, maxX: 2750, hp: 75, maxHp: 75, alive: true, row: 2 },
   { x: 3550, y: 0, w: 130, h: 165, vx: -2.2, minX: 3300, maxX: 3850, hp: 150, maxHp: 150, alive: true, row: 4, isBoss: true }
@@ -282,6 +281,3 @@ function update() {
     if (en.x <= en.minX || en.x >= en.maxX) en.vx *= -1;
 
     if (player.isAttacking && player.attackTimer === 12 &&
-        Math.abs((player.x + player.width / 2) - (en.x + en.w / 2)) < 125 && Math.abs(player.y - en.y) < 85) {
-      en.hp -= 25;
-      sound.playHitEnemy();
