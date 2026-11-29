@@ -1,197 +1,78 @@
 const canvas = document.getElementById('gameCanvas');
 const ctx = canvas.getContext('2d');
+function resize() { canvas.width = window.innerWidth || 800; canvas.height = window.innerHeight || 400; }
+window.addEventListener('resize', resize); resize();
 
-function resizeCanvas() {
-  canvas.width = window.innerWidth;
-  canvas.height = window.innerHeight;
-}
-window.addEventListener('resize', resizeCanvas);
-resizeCanvas();
-
-// 1. محرك الأصوات
-class SoundEngine {
-  constructor() {
-    this.ctx = null;
-    this.muted = false;
-    this.bgmInterval = null;
-  }
-  init() {
-    if (!this.ctx) this.ctx = new (window.AudioContext || window.webkitAudioContext)();
-    if (this.ctx.state === 'suspended') this.ctx.resume();
-  }
-  toggleMute() {
-    this.muted = !this.muted;
-    const btn = document.getElementById('muteBtn');
-    if (btn) btn.innerText = this.muted ? '🔇' : '🔊';
-  }
-  playTone(freqStart, freqEnd, type, duration, vol = 0.2) {
-    if (this.muted || !this.ctx) return;
-    try {
-      const osc = this.ctx.createOscillator();
-      const gain = this.ctx.createGain();
-      osc.type = type;
-      osc.frequency.setValueAtTime(freqStart, this.ctx.currentTime);
-      if (freqEnd) osc.frequency.exponentialRampToValueAtTime(freqEnd, this.ctx.currentTime + duration);
-      gain.gain.setValueAtTime(vol, this.ctx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.01, this.ctx.currentTime + duration);
-      osc.connect(gain);
-      gain.connect(this.ctx.destination);
-      osc.start();
-      osc.stop(this.ctx.currentTime + duration);
-    } catch (e) {}
-  }
-  playJump() { this.playTone(180, 480, 'sine', 0.18); }
-  playSword() { this.playTone(650, 110, 'triangle', 0.15); }
-  playCoin() { this.playTone(987, 1318, 'sine', 0.2); }
-  playHitEnemy() { this.playTone(150, 45, 'sawtooth', 0.14); }
-  playHurt() { this.playTone(130, 70, 'square', 0.2); }
-  playWin() { this.playTone(523, 1046, 'triangle', 0.5); }
-  startMusic() {
-    if (this.bgmInterval) return;
-    const scale = [293.66, 311.13, 369.99, 392.00, 440.00, 466.16, 554.37, 587.33];
-    let step = 0;
-    this.bgmInterval = setInterval(() => {
-      if (this.muted || !this.ctx || !gameStarted) return;
-      this.playTone(scale[step % scale.length], null, 'sine', 0.35, 0.04);
-      step += (step % 3 === 0) ? 2 : 1;
-    }, 420);
-  }
-}
-
-const sound = new SoundEngine();
-const muteBtn = document.getElementById('muteBtn');
-if (muteBtn) muteBtn.addEventListener('click', () => sound.toggleMute());
-
-// 2. إزالة اللون الوردي بأمان + تحميل الصور بمرونة تامة
-function processSprite(img) {
-  try {
-    const c = document.createElement('canvas');
-    c.width = img.width;
-    c.height = img.height;
-    const cx = c.getContext('2d');
-    cx.drawImage(img, 0, 0);
-    const imgData = cx.getImageData(0, 0, c.width, c.height);
-    const d = imgData.data;
-    for (let i = 0; i < d.length; i += 4) {
-      if (d[i] > 160 && d[i + 1] < 120 && d[i + 2] > 140) d[i + 3] = 0;
-    }
-    cx.putImageData(imgData, 0, 0);
-    return c;
-  } catch (e) {
-    return img;
-  }
-}
-
-const assetNames = ['bg1', 'bg2', 'bg3', 'bg4', 'hero', 'enemies', 'items'];
-const sprites = {};
-
-assetNames.forEach(name => {
-  const img = new Image();
-  img.src = `assets/${name}.png?v=5`;
-  img.onload = () => {
-    sprites[name] = ['hero', 'enemies', 'items'].includes(name) ? processSprite(img) : img;
-  };
-  img.onerror = () => {
-    // محاولة بديلة بامتداد jpg في حال كانت الصورة jpg
-    const imgJpg = new Image();
-    imgJpg.src = `assets/${name}.jpg?v=5`;
-    imgJpg.onload = () => {
-      sprites[name] = ['hero', 'enemies', 'items'].includes(name) ? processSprite(imgJpg) : imgJpg;
-    };
-  };
-});
-
-// 3. الجزيئات والفيزياء
-let particles = [];
-function spawnParticles(x, y, color, count = 10) {
-  for (let i = 0; i < count; i++) {
-    particles.push({
-      x, y, vx: (Math.random() - 0.5) * 7, vy: (Math.random() - 0.8) * 7,
-      life: 25, color, size: 4
-    });
-  }
-}
-
-const GRAVITY = 0.75;
-const GROUND_OFFSET = 85;
-let cameraX = 0;
-let gameStarted = false;
-let gameEnded = false;
-let hurtCooldown = 0;
-
+let gameStarted = false, gameEnded = false, cameraX = 0, hurtCooldown = 0;
+const GRAVITY = 0.75, GROUND_OFFSET = 85;
 const keys = { left: false, right: false, jump: false, attack: false };
 
-function bindTouch(id, keyName) {
-  const btn = document.getElementById(id);
-  if (!btn) return;
-  btn.addEventListener('touchstart', (e) => { e.preventDefault(); keys[keyName] = true; }, { passive: false });
-  btn.addEventListener('touchend', (e) => { e.preventDefault(); keys[keyName] = false; }, { passive: false });
-  btn.addEventListener('mousedown', () => keys[keyName] = true);
-  btn.addEventListener('mouseup', () => keys[keyName] = false);
+// الصوت
+let audioCtx = null, muted = false;
+function playBeep(f1, f2, type, dur, vol = 0.15) {
+  if (muted) return;
+  try {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+    o.type = type; o.frequency.setValueAtTime(f1, audioCtx.currentTime);
+    if (f2) o.frequency.exponentialRampToValueAtTime(f2, audioCtx.currentTime + dur);
+    g.gain.setValueAtTime(vol, audioCtx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + dur);
+    o.connect(g); g.connect(audioCtx.destination); o.start(); o.stop(audioCtx.currentTime + dur);
+  } catch (e) {}
 }
-bindTouch('btnLeft', 'left');
-bindTouch('btnRight', 'right');
-bindTouch('btnJump', 'jump');
-bindTouch('btnAttack', 'attack');
-
-window.addEventListener('keydown', (e) => {
-  if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.left = true;
-  if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.right = true;
-  if (e.code === 'ArrowUp' || e.code === 'Space' || e.code === 'KeyW') keys.jump = true;
-  if (e.code === 'KeyZ' || e.code === 'Enter') keys.attack = true;
-});
-window.addEventListener('keyup', (e) => {
-  if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.left = false;
-  if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.right = false;
-  if (e.code === 'ArrowUp' || e.code === 'Space' || e.code === 'KeyW') keys.jump = false;
-  if (e.code === 'KeyZ' || e.code === 'Enter') keys.attack = false;
-});
-
-const player = {
-  x: 150, y: 100, width: 95, height: 135,
-  vx: 0, vy: 0, speed: 6.5, jumpForce: -16,
-  grounded: false, facing: 1, hp: 100, coins: 0,
-  isAttacking: false, attackTimer: 0, frame: 0, frameTimer: 0
+document.getElementById('muteBtn').onclick = () => {
+  muted = !muted;
+  document.getElementById('muteBtn').innerText = muted ? '🔇' : '🔊';
 };
 
-const platforms = [
-  { x: 550, yOffset: 210, w: 220, h: 25 },
-  { x: 900, yOffset: 290, w: 240, h: 25 },
-  { x: 1450, yOffset: 220, w: 260, h: 25 },
-  { x: 2100, yOffset: 250, w: 300, h: 25 },
-  { x: 2800, yOffset: 220, w: 250, h: 25 }
-];
+// إزالة اللون الوردي وتحميل الصور
+function cleanImg(img) {
+  try {
+    const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+    const cx = c.getContext('2d'); cx.drawImage(img, 0, 0);
+    const id = cx.getImageData(0, 0, c.width, c.height), d = id.data;
+    for (let i = 0; i < d.length; i += 4) if (d[i] > 160 && d[i+1] < 120 && d[i+2] > 140) d[i+3] = 0;
+    cx.putImageData(id, 0, 0); return c;
+  } catch (e) { return img; }
+}
 
-const collectibles = [
-  { x: 620, yOffset: 260, type: 'coin', collected: false },
-  { x: 680, yOffset: 260, type: 'coin', collected: false },
-  { x: 990, yOffset: 345, type: 'chest', collected: false },
-  { x: 1550, yOffset: 270, type: 'coin', collected: false },
-  { x: 2220, yOffset: 305, type: 'chest', collected: false },
-  { x: 2900, yOffset: 270, type: 'coin', collected: false },
-  { x: 3950, yOffset: 150, type: 'chest', collected: false }
-];
+const sprites = {};
+['bg1', 'bg2', 'bg3', 'bg4', 'hero', 'enemies', 'items'].forEach(name => {
+  const img = new Image();
+  img.src = `assets/${name}.png`;
+  img.onload = () => sprites[name] = ['hero', 'enemies', 'items'].includes(name) ? cleanImg(img) : img;
+  img.onerror = () => {
+    const jpg = new Image(); jpg.src = `assets/${name}.jpg`;
+    jpg.onload = () => sprites[name] = ['hero', 'enemies', 'items'].includes(name) ? cleanImg(jpg) : jpg;
+  };
+});
 
-const traps = [
-  { x: 1220, w: 80, h: 35 },
-  { x: 2000, w: 80, h: 35 },
-  { x: 2720, w: 80, h: 35 }
-];
+// التحكم
+function bindBtn(id, k) {
+  const b = document.getElementById(id);
+  b.addEventListener('touchstart', e => { e.preventDefault(); keys[k] = true; }, { passive: false });
+  b.addEventListener('touchend', e => { e.preventDefault(); keys[k] = false; }, { passive: false });
+  b.onmousedown = () => keys[k] = true; b.onmouseup = () => keys[k] = false;
+}
+bindBtn('btnLeft', 'left'); bindBtn('btnRight', 'right'); bindBtn('btnJump', 'jump'); bindBtn('btnAttack', 'attack');
 
+const player = { x: 150, y: 100, w: 95, h: 135, vx: 0, vy: 0, speed: 6.5, jump: -16, grounded: false, facing: 1, hp: 100, coins: 0, atk: false, atkT: 0, frame: 0, fT: 0 };
+const platforms = [{ x: 550, yO: 210, w: 220, h: 25 }, { x: 900, yO: 290, w: 240, h: 25 }, { x: 1450, yO: 220, w: 260, h: 25 }, { x: 2100, yO: 250, w: 300, h: 25 }, { x: 2800, yO: 220, w: 250, h: 25 }];
+const items = [{ x: 630, yO: 260, t: 'coin', got: false }, { x: 990, yO: 345, t: 'chest', got: false }, { x: 1550, yO: 270, t: 'coin', got: false }, { x: 2220, yO: 305, t: 'chest', got: false }, { x: 3950, yO: 150, t: 'chest', got: false }];
 const enemies = [
-  { x: 800, y: 0, w: 95, h: 135, vx: -2.2, minX: 650, maxX: 1100, hp: 50, maxHp: 50, alive: true, row: 0 },
-  { x: 1650, y: 0, w: 95, h: 135, vx: -2.5, minX: 1400, maxX: 1900, hp: 75, maxHp: 75, alive: true, row: 1 },
-  { x: 2450, y: 0, w: 95, h: 135, vx: -2.8, minX: 2200, maxX: 2750, hp: 75, maxHp: 75, alive: true, row: 2 },
-  { x: 3550, y: 0, w: 130, h: 165, vx: -2.2, minX: 3300, maxX: 3850, hp: 150, maxHp: 150, alive: true, row: 4, isBoss: true }
+  { x: 800, y: 0, w: 95, h: 135, vx: -2.2, min: 650, max: 1100, hp: 50, maxHp: 50, alive: true, row: 0 },
+  { x: 1650, y: 0, w: 95, h: 135, vx: -2.5, min: 1400, max: 1900, hp: 75, maxHp: 75, alive: true, row: 1 },
+  { x: 2450, y: 0, w: 95, h: 135, vx: -2.8, min: 2200, max: 2750, hp: 75, maxHp: 75, alive: true, row: 2 },
+  { x: 3550, y: 0, w: 130, h: 165, vx: -2.2, min: 3300, max: 3850, hp: 150, maxHp: 150, alive: true, row: 4, boss: true }
 ];
 
 function endGame(win) {
   if (gameEnded) return;
-  gameEnded = true;
-  gameStarted = false;
-  if (win) sound.playWin();
-  document.getElementById('endTitle').innerText = win ? '🎉 انتصرت وحصلت على كنز علي بابا!' : '💀 انتهت طاقتك!';
-  document.getElementById('endStats').innerText = `الذهب المجموع: ${player.coins} قطعة ذهبية`;
+  gameEnded = true; gameStarted = false;
+  document.getElementById('endTitle').innerText = win ? '🎉 انتصرت في المغامرة!' : '💀 انتهت طاقتك!';
+  document.getElementById('endStats').innerText = `الذهب: ${player.coins}`;
   document.getElementById('endScreen').style.display = 'flex';
 }
 
@@ -202,82 +83,115 @@ function update() {
 
   if (keys.left) { player.vx = -player.speed; player.facing = -1; }
   else if (keys.right) { player.vx = player.speed; player.facing = 1; }
-  else { player.vx = 0; }
+  else player.vx = 0;
 
-  if (keys.jump && player.grounded) {
-    player.vy = player.jumpForce;
-    player.grounded = false;
-    sound.playJump();
-    spawnParticles(player.x + player.width / 2, groundY, '#d7b899', 8);
-  }
+  if (keys.jump && player.grounded) { player.vy = player.jump; player.grounded = false; playBeep(180, 480, 'sine', 0.18); }
+  if (keys.attack && !player.atk) { player.atk = true; player.atkT = 18; playBeep(650, 110, 'triangle', 0.15); }
+  if (player.atk && --player.atkT <= 0) player.atk = false;
 
-  if (keys.attack && !player.isAttacking) {
-    player.isAttacking = true;
-    player.attackTimer = 18;
-    sound.playSword();
-  }
-  if (player.isAttacking) {
-    player.attackTimer--;
-    if (player.attackTimer <= 0) player.isAttacking = false;
-  }
-
-  player.vy += GRAVITY;
-  player.x += player.vx;
-  player.y += player.vy;
-
+  player.vy += GRAVITY; player.x += player.vx; player.y += player.vy;
   if (player.x < 20) player.x = 20;
   if (player.x > 4250) endGame(true);
 
   player.grounded = false;
-  if (player.y + player.height >= groundY) {
-    player.y = groundY - player.height;
-    player.vy = 0;
-    player.grounded = true;
-  }
-
+  if (player.y + player.h >= groundY) { player.y = groundY - player.h; player.vy = 0; player.grounded = true; }
   platforms.forEach(p => {
-    const py = canvas.height - p.yOffset;
-    if (player.vy >= 0 && player.x + player.width * 0.7 > p.x && player.x + player.width * 0.3 < p.x + p.w &&
-        player.y + player.height >= py && player.y + player.height <= py + p.h + player.vy) {
-      player.y = py - player.height;
-      player.vy = 0;
-      player.grounded = true;
+    const py = canvas.height - p.yO;
+    if (player.vy >= 0 && player.x + player.w*0.7 > p.x && player.x + player.w*0.3 < p.x + p.w && player.y + player.h >= py && player.y + player.h <= py + p.h + player.vy) {
+      player.y = py - player.h; player.vy = 0; player.grounded = true;
     }
   });
 
-  if (Math.abs(player.vx) > 0) {
-    player.frameTimer++;
-    if (player.frameTimer > 6) { player.frame = (player.frame + 1) % 4; player.frameTimer = 0; }
-  } else { player.frame = 0; }
+  if (Math.abs(player.vx) > 0 && ++player.fT > 6) { player.frame = (player.frame + 1) % 4; player.fT = 0; }
+  else if (player.vx === 0) player.frame = 0;
 
-  collectibles.forEach(c => {
-    if (c.collected) return;
-    const cy = canvas.height - c.yOffset;
-    if (player.x < c.x + 50 && player.x + player.width > c.x && player.y < cy + 50 && player.y + player.height > cy) {
-      c.collected = true;
-      sound.playCoin();
-      player.coins += c.type === 'chest' ? 50 : 10;
-      spawnParticles(c.x + 25, cy + 25, '#ffd700', 15);
-      document.getElementById('coinText').innerText = `🪙 الذهب: ${player.coins}`;
-    }
-  });
-
-  traps.forEach(t => {
-    const ty = groundY - t.h;
-    if (hurtCooldown === 0 && player.x + 30 < t.x + t.w && player.x + player.width - 30 > t.x && player.y + player.height > ty + 10) {
-      player.hp = Math.max(0, player.hp - 15);
-      hurtCooldown = 45;
-      player.vy = -10;
-      sound.playHurt();
-      document.getElementById('hpText').innerText = `❤️ الصحة: ${Math.ceil(player.hp)}`;
-      if (player.hp <= 0) endGame(false);
+  items.forEach(c => {
+    const cy = canvas.height - c.yO;
+    if (!c.got && player.x < c.x + 50 && player.x + player.w > c.x && player.y < cy + 50 && player.y + player.h > cy) {
+      c.got = true; playBeep(987, 1318, 'sine', 0.2);
+      player.coins += c.t === 'chest' ? 50 : 10;
+      document.getElementById('coinText').innerText = `🪙 ${player.coins}`;
     }
   });
 
   enemies.forEach(en => {
     if (!en.alive) return;
-    en.y = groundY - en.h;
-    en.x += en.vx;
-    if (en.x <= en.minX || en.x >= en.maxX) en.vx *= -1;
+    en.y = groundY - en.h; en.x += en.vx;
+    if (en.x <= en.min || en.x >= en.max) en.vx *= -1;
+    if (player.atk && player.atkT === 12 && Math.abs((player.x + player.w/2) - (en.x + en.w/2)) < 125 && Math.abs(player.y - en.y) < 85) {
+      en.hp -= 25; playBeep(150, 45, 'sawtooth', 0.14);
+      if (en.hp <= 0) {
+        en.alive = false; player.coins += en.boss ? 100 : 25;
+        document.getElementById('coinText').innerText = `🪙 ${player.coins}`;
+        if (en.boss) setTimeout(() => endGame(true), 800);
+      }
+    }
+    if (hurtCooldown === 0 && !player.atk && player.x + 25 < en.x + en.w - 25 && player.x + player.w - 25 > en.x + 25 && player.y + 20 < en.y + en.h) {
+      player.hp = Math.max(0, player.hp - 12); hurtCooldown = 45; playBeep(130, 70, 'square', 0.2);
+      document.getElementById('hpText').innerText = `❤️ ${Math.ceil(player.hp)}`;
+      if (player.hp <= 0) endGame(false);
+    }
+  });
 
-    if (player.isAttacking && player.attackTimer === 12 &&
+  cameraX = Math.max(0, player.x - canvas.width * 0.3);
+  const names = ['السوق القديم', 'أسوار القلعة', 'القصر الذهبي', 'كهف الكنوز'];
+  document.getElementById('stageText').innerText = names[Math.min(Math.floor(player.x / 1100), 3)];
+}
+
+function draw() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  const groundY = canvas.height - GROUND_OFFSET;
+  let hasBg = false;
+  [sprites.bg1, sprites.bg2, sprites.bg3, sprites.bg4].forEach((bg, i) => {
+    if (bg && bg.width > 0) {
+      hasBg = true;
+      const dx = i * 1100 - cameraX;
+      if (dx + 1100 > 0 && dx < canvas.width) ctx.drawImage(bg, dx, 0, 1102, canvas.height);
+    }
+  });
+  if (!hasBg) { ctx.fillStyle = '#4e342e'; ctx.fillRect(0, groundY, canvas.width, GROUND_OFFSET); }
+
+  platforms.forEach(p => {
+    ctx.fillStyle = '#8b5a2b'; ctx.fillRect(p.x - cameraX, canvas.height - p.yO, p.w, p.h);
+    ctx.strokeStyle = '#d4af37'; ctx.strokeRect(p.x - cameraX, canvas.height - p.yO, p.w, p.h);
+  });
+
+  items.forEach(c => {
+    if (c.got) return;
+    const cx = c.x - cameraX, cy = canvas.height - c.yO;
+    if (sprites.items && sprites.items.width > 0) {
+      const cw = sprites.items.width / 8, ch = sprites.items.height / 4;
+      ctx.drawImage(sprites.items, c.t === 'chest' ? cw*3 : 0, c.t === 'chest' ? ch : 0, cw, ch, cx, cy, 50, 50);
+    } else { ctx.fillStyle = '#ffd700'; ctx.fillRect(cx, cy, 30, 30); }
+  });
+
+  enemies.forEach(en => {
+    if (!en.alive) return;
+    const ex = en.x - cameraX;
+    ctx.fillStyle = '#ff1744'; ctx.fillRect(ex + 15, en.y - 12, (en.w - 30) * (en.hp / en.maxHp), 7);
+    if (sprites.enemies && sprites.enemies.width > 0) {
+      const ew = sprites.enemies.width / 8, eh = sprites.enemies.height / 6;
+      ctx.save();
+      if (en.vx > 0) { ctx.translate(ex + en.w, en.y); ctx.scale(-1, 1); ctx.drawImage(sprites.enemies, ew, en.row*eh, ew, eh, 0, 0, en.w, en.h); }
+      else ctx.drawImage(sprites.enemies, ew, en.row*eh, ew, eh, ex, en.y, en.w, en.h);
+      ctx.restore();
+    } else { ctx.fillStyle = '#e53935'; ctx.fillRect(ex, en.y, en.w, en.h); }
+  });
+
+  if (hurtCooldown % 6 < 3) {
+    const px = player.x - cameraX;
+    if (sprites.hero && sprites.hero.width > 0) {
+      const hw = sprites.hero.width / 8, hh = sprites.hero.height / 4;
+      let col = player.frame, row = Math.abs(player.vx) > 0 ? 1 : 0;
+      if (!player.grounded) { row = 2; col = 1; }
+      if (player.atk) { row = 2; col = 5; }
+      ctx.save();
+      if (player.facing === -1) { ctx.translate(px + player.w, player.y); ctx.scale(-1, 1); ctx.drawImage(sprites.hero, col*hw, row*hh, hw, hh, 0, 0, player.w, player.h); }
+      else ctx.drawImage(sprites.hero, col*hw, row*hh, hw, hh, px, player.y, player.w, player.h);
+      ctx.restore();
+    } else { ctx.fillStyle = '#ffd700'; ctx.fillRect(px, player.y, player.w, player.h); }
+  }
+}
+
+function loop() { update(); draw(); requestAnimationFrame(loop); }
+function startGameFlow() { if (!gameStarted) { gameStarted = true; loop(); } }
